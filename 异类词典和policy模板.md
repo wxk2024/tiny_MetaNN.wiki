@@ -127,4 +127,58 @@ Accumulator<ResType=double>
 1. 上面的 `AccPolicy` 是一个 policy 组，其中的 `AccuTypeCate` `IsAveValueCate` `ValueTypeCate` 以 `Cate` 结尾的是 `minor class`.
 2. 通过派生可以生成具体的 `policy 对象`
 
+### 支配关系
+policy对象(实际上也是一个类)之所以能够更改默认的 policy 值，实际上就是因为它继承了定义的policy类。
+
+```c++
+struct AccPolicy{
+    struct AccuTypeCate{
+        struct Add;
+        struct Mul;
+    };
+};
+struct PMulAccu:virtual public AccPolicy{
+    using MajorClass = AccPolicy;
+    using MinerClass = AccPolicy::AccuTypeCate;
+    using Accu = AccuTypeCate::Mul;
+}
+```
+**注意上面的 MajorClass 和 MinerClass 并非多余，其他的元函数需要利用这两个信息。同一个MajorClass下的MinerClass是互斥关系**
+
+### 与policy相关的主要元函数
+我们会这样使用 policy 对象。
+```c++
+    template <typename...TPolicies>
+    struct Accumulator
+    {
+        using TPoliCont = PolicyContainer<TPolicies...>;
+        using TPolicyRes = PolicySelect<AccPolicy, TPoliCont>;
+
+        using ValueType = typename TPolicyRes::Value;
+        static constexpr bool is_ave = TPolicyRes::IsAve;
+        using AccuType = typename TPolicyRes::Accu;
+    public:
+    ...
+    }
+```
+关键是如何从一堆的 `TPolicies` 当中找到我们需要的和加法策略相关的 policy，即 `MajorClass` 是 `AccPolicy` 的那些 policy 对象，然后构建一个**支配结构**。
+源代码中的 `Select_` 负责
+1、筛选出那些 `MajorClass` 符合要求的 policy 对象
+2、检查上一步的数组是否 `MinerClass` 冲突
+3、构造最终的返回类型
+
+检查冲突的过程需要构造编译期的二重循环结构，每一层都有原始模板和特化版本，分别实现了终止和迭代的两个部分。
+
+如果第一步筛选出的policy对象为空，则使用默认对象。
+加入不为空，下面构造支配结构
+```c++
+template<typename TPolicyCont>
+struct PolicySelRes;
+template<typename TPolicy>
+struct PolicySelRes<PolicyContainer<TPolicy>> : public TPolicy{};
+template<typename TPolicy,typename...TOtherPolicies>
+struct PolicySelRes<TPolicy,TOtherPolicies...>:public TCurPolicy,public PolicySelRes<PolicyContainer<TOtherPolicies...>>{};
+```
+
+
 
